@@ -1,5 +1,5 @@
 // Compile on Linux:
-// g++ -std=c++17 -Wall -Wextra Player.cpp Item.cpp BiomassVial.cpp Room.cpp main.cpp -o symbiote
+// g++ -std=c++17 -Wall -Wextra Player.cpp Item.cpp BiomassVial.cpp KeyItem.cpp Room.cpp World.cpp main.cpp -o symbiote
 
 #include <algorithm>
 #include <cctype>
@@ -7,13 +7,13 @@
 #include <memory>
 #include <sstream>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-#include "BiomassVial.h"
 #include "Item.h"
+#include "KeyItem.h"
 #include "Player.h"
 #include "Room.h"
+#include "World.h"
 
 namespace {
 
@@ -121,6 +121,9 @@ void printRoom(const Room& room) {
         if (exit.requiredForm.has_value()) {
             std::cout << " (" << (exit.requiredForm.value() == Form::Liquid ? "Liquid" : "Human") << " form)";
         }
+        if (exit.isLocked) {
+            std::cout << " [LOCKED]";
+        }
         std::cout << "\n";
     }
 }
@@ -139,70 +142,15 @@ void printInventory(const Player& player) {
     }
 }
 
-std::unordered_map<int, Room> buildWorld() {
-    std::unordered_map<int, Room> world;
-
-    // Room 1: Crash Site (tests Liquid-only grate AND Human-only heavy bulkhead)
-    Room crashSite(
-        1,
-        "Crash Site - Hull Breach",
-        "Twisted alloy ribs hiss with escaping coolant around your shattered escape pod. "
-        "To the north, a rusted drainage grate drops into the sub-level ducts. "
-        "To the east, a heavy manual bulkhead wheel seals an auxiliary airlock."
-    );
-    crashSite.addItem(std::make_unique<BiomassVial>(
-        "Small Biomass Vial",
-        "A cracked containment ampule pulsing with raw cellular matter (+25 Biomass).",
-        25
-    ));
-    crashSite.addExit({
-        "north",
-        2,
-        Form::Liquid,
-        "The rusted drainage grate is welded shut—far too narrow for a human body.",
-        "Your liquid form pours thickly through the rusted drainage grate, pooling into the sub-level ducts..."
-    });
-    crashSite.addExit({
-        "east",
-        2,
-        Form::Human,
-        "The heavy manual bulkhead wheel requires solid human hands to turn.",
-        "You brace your hands against the heavy wheel and wrench the auxiliary bulkhead open..."
-    });
-
-    // Room 2: Maintenance Conduit (tests open exit back + form-specific fallback + full-health vial retention)
-    Room conduit(
-        2,
-        "Sub-Level 1 - Maintenance Conduit",
-        "Dim amber emergency strips flicker over slick industrial grating. "
-        "A collapsed service corridor to the south leads freely back to the crash site."
-    );
-    conduit.addItem(std::make_unique<BiomassVial>(
-        "Concentrated Biomass Vial",
-        "Dense, dark-red organic slurry sealed in thick glass (+40 Biomass).",
-        40
-    ));
-    conduit.addExit({
-        "south",
-        1,
-        std::nullopt,
-        "",
-        ""
-    });
-
-    world.emplace(crashSite.getId(), std::move(crashSite));
-    world.emplace(conduit.getId(), std::move(conduit));
-    return world;
-}
-
 } // namespace
 
 int main() {
     Player player(100);
     player.takeDamage(25); // Crash-landing impact: start at 75/100 Biomass
 
-    std::unordered_map<int, Room> world = buildWorld();
-    int currentRoomId = 1;
+    World world;
+    world.loadDemoWorld();
+    int currentRoomId = world.getStartingRoomId();
 
     const std::vector<std::string> commands = {
         "look", "status", "shift", "take", "inventory", "use", "go", "help", "quit"
@@ -217,12 +165,20 @@ int main() {
               << "Type 'help' for commands.\n";
 
     printStatus(player);
-    printRoom(world.at(currentRoomId));
+    if (const Room* startRoom = world.getRoom(currentRoomId)) {
+        printRoom(*startRoom);
+    }
 
     bool running = true;
     std::string line;
 
     while (running && player.isAlive()) {
+        Room* currentRoom = world.getRoom(currentRoomId);
+        if (!currentRoom) {
+            std::cout << "Error: current room ID " << currentRoomId << " does not exist.\n";
+            break;
+        }
+
         std::cout << "\n> ";
         if (!std::getline(std::cin, line)) {
             break; // Clean exit on EOF
@@ -248,10 +204,9 @@ int main() {
         }
 
         const std::string& cmd = cmdMatch.resolved;
-        Room& currentRoom = world.at(currentRoomId);
 
         if (cmd == "look") {
-            printRoom(currentRoom);
+            printRoom(*currentRoom);
         } else if (cmd == "status") {
             printStatus(player);
         } else if (cmd == "help") {
@@ -287,7 +242,7 @@ int main() {
                 std::cout << "Usage: take <item number> (e.g. 'take 0').\n";
                 continue;
             }
-            std::unique_ptr<Item> pickedUp = currentRoom.takeItem(index);
+            std::unique_ptr<Item> pickedUp = currentRoom->takeItem(index);
             if (!pickedUp) {
                 std::cout << "No item at index " << index << " on the floor.\n";
                 continue;
@@ -296,8 +251,7 @@ int main() {
             if (player.addItem(std::move(pickedUp))) {
                 std::cout << "Picked up: " << itemName << ".\n";
             } else {
-                // Inventory full: safely return item to the room floor
-                currentRoom.addItem(std::move(pickedUp));
+                currentRoom->addItem(std::move(pickedUp));
                 std::cout << "Your inventory is full (" << player.getMaxInventorySlots()
                           << " slots). You leave the " << itemName << " on the floor.\n";
             }
@@ -313,7 +267,25 @@ int main() {
                 continue;
             }
             std::string itemName = targetItem->getName();
-            if (player.useItem(index)) {
+
+            // Check if the item is a KeyItem (acts on a locked exit in the current room)
+            if (const KeyItem* keyItem = dynamic_cast<const KeyItem*>(targetItem)) {
+                bool consumable = keyItem->isConsumable();
+                const Exit* unlocked = currentRoom->unlockExit(keyItem->getKeyId());
+                if (unlocked) {
+                    if (!unlocked->unlockMessage.empty()) {
+                        std::cout << unlocked->unlockMessage << "\n";
+                    } else {
+                        std::cout << "Unlocked the " << unlocked->direction << " exit with " << itemName << ".\n";
+                    }
+                    if (consumable) {
+                        player.removeItem(index);
+                        std::cout << "(" << itemName << " remains slotted in place.)\n";
+                    }
+                } else {
+                    std::cout << "There is nothing here that accepts " << itemName << ".\n";
+                }
+            } else if (player.useItem(index)) {
                 std::cout << "Used " << itemName << ". Biomass is now "
                           << player.getBiomass() << "/" << player.getMaxBiomass() << ".\n";
             } else {
@@ -326,7 +298,7 @@ int main() {
                 continue;
             }
             std::vector<std::string> exitNames;
-            for (const auto& exit : currentRoom.getExits()) {
+            for (const auto& exit : currentRoom->getExits()) {
                 exitNames.push_back(exit.direction);
             }
             PrefixMatch exitMatch = resolvePrefix(arg, exitNames);
@@ -338,8 +310,12 @@ int main() {
                 }
                 continue;
             }
-            const Exit* exit = currentRoom.getExit(exitMatch.resolved);
-            if (currentRoom.canPassExit(exitMatch.resolved, player)) {
+            const Exit* exit = currentRoom->getExit(exitMatch.resolved);
+            if (currentRoom->canPassExit(exitMatch.resolved, player)) {
+                if (!world.hasRoom(exit->targetRoomId)) {
+                    std::cout << "That passage leads nowhere yet.\n";
+                    continue;
+                }
                 currentRoomId = exit->targetRoomId;
                 if (!exit->traverseMessage.empty()) {
                     std::cout << exit->traverseMessage << "\n";
@@ -348,7 +324,9 @@ int main() {
                 } else {
                     std::cout << "You move " << exit->direction << "...\n";
                 }
-                printRoom(world.at(currentRoomId));
+                printRoom(*world.getRoom(currentRoomId));
+            } else if (exit->isLocked) {
+                std::cout << exit->lockedMessage << "\n";
             } else {
                 std::cout << exit->blockedMessage << "\n";
             }

@@ -64,6 +64,14 @@ bool Player::useItem(size_t index) {
     return used;
 }
 
+bool Player::removeItem(size_t index) {
+    if (index >= inventory.size()) {
+        return false;
+    }
+    inventory.erase(inventory.begin() + index);
+    return true;
+}
+
 size_t Player::getInventoryCount() const { return inventory.size(); }
 size_t Player::getMaxInventorySlots() const { return maxInventorySlots; }
 

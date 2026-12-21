@@ -2,14 +2,15 @@
 
 A ground-up C++17 text-based sci-fi horror Metroidvania.
 
-## Current Baseline (Steps 1–4)
-- **Player:** Biomass health/currency economy, Human/Liquid form-shifting, 16-slot smart-pointer inventory.
-- **Items:** Abstract `Item` base class and `BiomassVial` consumable subclass.
-- **Rooms:** Modular `Room` class with floor items and form-gated `Exit` obstacles (`traverseMessage` + form-aware fallbacks).
-- **Game Loop:** Playable 2-room CLI vertical slice with case-insensitive unique-prefix command parsing.
+## Current Milestone (Step 5A)
+- **Player:** Biomass health/currency economy, Human/Liquid form-shifting, 16-slot smart-pointer inventory (`removeItem` support).
+- **Items:** Abstract `Item` base class, `BiomassVial` consumable, and `KeyItem` (supports both consumable parts like fuses/gears and reusable keycards).
+- **Rooms:** Modular `Room` class with floor items, form-gated exits, and explicit key-item locks (`unlockExit`).
+- **World:** Dedicated `World` container class managing room storage and `loadDemoWorld()`.
+- **Game Loop:** Playable CLI vertical slice with case-insensitive unique-prefix command parsing.
 
 ## Build & Run (Linux / g++)
 ```bash
-g++ -std=c++17 -Wall -Wextra Player.cpp Item.cpp BiomassVial.cpp Room.cpp main.cpp -o symbiote
+g++ -std=c++17 -Wall -Wextra Player.cpp Item.cpp BiomassVial.cpp KeyItem.cpp Room.cpp World.cpp main.cpp -o symbiote
 ./symbiote
 ```

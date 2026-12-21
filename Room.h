@@ -15,6 +15,10 @@ struct Exit {
     std::optional<Form> requiredForm = std::nullopt;
     std::string blockedMessage = "";
     std::string traverseMessage = "";
+    bool isLocked = false;
+    std::string requiredKeyId = "";
+    std::string lockedMessage = "";
+    std::string unlockMessage = "";
 };
 
 class Room {
@@ -38,6 +42,7 @@ public:
     void addExit(const Exit& exit);
     const Exit* getExit(const std::string& direction) const;
     bool canPassExit(const std::string& direction, const Player& player) const;
+    const Exit* unlockExit(const std::string& keyId);
     const std::vector<Exit>& getExits() const;
 
     // Read-only getters

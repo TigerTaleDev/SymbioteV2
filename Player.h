@@ -33,6 +33,7 @@ public:
     // Inventory management
     bool addItem(std::unique_ptr<Item> item);
     bool useItem(size_t index);
+    bool removeItem(size_t index);
     size_t getInventoryCount() const;
     size_t getMaxInventorySlots() const;
     const Item* getItem(size_t index) const;
