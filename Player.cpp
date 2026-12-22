@@ -44,6 +44,13 @@ void Player::gainBiomass(int amount) {
     }
 }
 
+void Player::increaseMaxBiomass(int amount) {
+    if (amount <= 0) return;
+
+    maxBiomass += amount; // Raise the permanent ceiling
+    gainBiomass(amount);  // Immediately fill the newly added capacity (clamped at maxBiomass)
+}
+
 bool Player::addItem(std::unique_ptr<Item> item) {
     if (!item || inventory.size() >= maxInventorySlots) {
         return false;

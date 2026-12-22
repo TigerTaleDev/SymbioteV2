@@ -29,6 +29,7 @@ public:
     bool spendBiomass(int amount); // Returns false if it would leave < 1 biomass
     void takeDamage(int amount);   // Clamps at 0
     void gainBiomass(int amount);  // Clamps at maxBiomass
+    void increaseMaxBiomass(int amount); // Permanently raises maxBiomass and heals by the added amount
 
     // Inventory management
     bool addItem(std::unique_ptr<Item> item);

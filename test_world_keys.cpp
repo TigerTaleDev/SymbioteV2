@@ -9,6 +9,7 @@
 #include "BiomassVial.h"
 #include "Item.h"
 #include "KeyItem.h"
+#include "MutagenX9.h"
 #include "Player.h"
 #include "Room.h"
 #include "World.h"
@@ -131,7 +132,68 @@ int main() {
         check(player.getInventoryCount() == 0, "Consumable fuse is removed after unlocking");
         check(r1->canPassExit("east", player) == true, "Human player can now pass Room 1 east exit");
     }
+    // 5. Player::increaseMaxBiomass() (Mutagen X-9 foundation)
+    {
+        Player player(100);
+        player.increaseMaxBiomass(0);
+        player.increaseMaxBiomass(-10);
+        check(player.getMaxBiomass() == 100 && player.getBiomass() == 100,
+              "increaseMaxBiomass ignores 0 and negative amounts");
 
+        player.takeDamage(25); // Now 75/100
+        player.increaseMaxBiomass(25);
+        check(player.getMaxBiomass() == 125,
+              "increaseMaxBiomass(25) raises maxBiomass to 125");
+        check(player.getBiomass() == 100,
+              "increaseMaxBiomass(25) heals damaged player from 75 to 100");
+
+        player.gainBiomass(50); // Should clamp at the new 125 ceiling
+        check(player.getBiomass() == 125,
+              "gainBiomass respects new maxBiomass ceiling of 125");
+
+        player.increaseMaxBiomass(25); // Full player -> 150/150
+        check(player.getMaxBiomass() == 150 && player.getBiomass() == 150,
+              "increaseMaxBiomass(25) at full biomass raises both to 150");
+    }
+
+    // 6. MutagenX9 item class (permanent maxBiomass upgrade + heal)
+    {
+        MutagenX9 sample("Mutagen X-9", "Prototype bio-serum (+25 Max Biomass).", 25);
+        MutagenX9 invalid("Diluted Mutagen", "Inert sample.", -10);
+
+        check(sample.getName() == "Mutagen X-9", "MutagenX9 stores name");
+        check(sample.isConsumable() == true, "MutagenX9 is consumable");
+        check(sample.getMaxBiomassBonus() == 25, "MutagenX9 stores maxBiomassBonus");
+        check(invalid.getMaxBiomassBonus() == 0, "MutagenX9 clamps non-positive bonus to 0");
+
+        // Inert sample (0 bonus) fails to use and stays in inventory
+        Player inertPlayer(100);
+        inertPlayer.addItem(std::make_unique<MutagenX9>("Diluted Mutagen", "Inert.", 0));
+        check(inertPlayer.useItem(0) == false && inertPlayer.getInventoryCount() == 1,
+              "Zero-bonus MutagenX9 returns false and stays in inventory");
+
+        // Using MutagenX9 at full biomass (100/100 -> 125/125) still succeeds and consumes the item
+        Player fullPlayer(100);
+        fullPlayer.addItem(std::make_unique<MutagenX9>("Mutagen X-9", "Prototype serum.", 25));
+        check(fullPlayer.useItem(0) == true,
+              "Using MutagenX9 at full biomass succeeds");
+        check(fullPlayer.getMaxBiomass() == 125 && fullPlayer.getBiomass() == 125,
+              "MutagenX9 raises full player from 100/100 to 125/125");
+        check(fullPlayer.getInventoryCount() == 0,
+              "MutagenX9 is consumed after use at full biomass");
+
+        // Using MutagenX9 while damaged (75/100 -> 100/125) raises ceiling and heals by bonus
+        Player damagedPlayer(100);
+        damagedPlayer.takeDamage(25);
+        damagedPlayer.addItem(std::make_unique<MutagenX9>("Mutagen X-9", "Prototype serum.", 25));
+        check(damagedPlayer.useItem(0) == true &&
+                  damagedPlayer.getBiomass() == 100 &&
+                  damagedPlayer.getMaxBiomass() == 125,
+              "MutagenX9 heals damaged player from 75/100 to 100/125");
+        check(damagedPlayer.getInventoryCount() == 0,
+              "MutagenX9 is consumed after use while damaged");
+    }
+    
     std::cout << "\n=== Test Summary ===\n"
               << "Total Passed: " << passed << "\n"
               << "Total Failed: " << failed << "\n";
